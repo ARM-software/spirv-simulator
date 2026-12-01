@@ -198,6 +198,7 @@ struct DescriptorCandidate
 //  that layout
 
 struct ElementwiseSourceState;
+struct ElementwiseWriteback;
 struct PhysicalAddressData;
 
 // The following struct contains input values that should be populated by the user
@@ -277,6 +278,7 @@ struct SimulationResults
     // Written to by the simulator
     UnorderedMap<const void*, std::vector<PhysicalAddressCandidate>> output_candidates;
     std::vector<PhysicalAddressData> physical_address_data;
+    std::vector<ElementwiseWriteback> elementwise_writebacks;
 
     // Set to true if the simulator encountered a case that requires all threads in a dispatch to run in order to guarantee no pointers are missed
     bool full_dispatch_needed = false;
@@ -808,6 +810,23 @@ struct ElementwiseSourceState
     // Used only for PackedSnapshot. Elements are tightly packed in canonical
     // invocation order, without source-slot padding.
     std::vector<std::byte> packed_snapshot;
+};
+
+// A completed invocation-ordered external-memory copy. The source description
+// is captured when the store occurs and is not affected by later source-state
+// transitions. Vulkan identity remains a consumer responsibility.
+struct ElementwiseWriteback
+{
+    StridedElementSpan source_slots;
+    StridedElementSpan destination;
+    ElementwiseSourceStorageKind source_kind_at_write = ElementwiseSourceStorageKind::Unavailable;
+
+    bool IsValid() const
+    {
+        return source_slots.valid && destination.valid &&
+               source_slots.count == destination.count &&
+               source_slots.element_size == destination.element_size;
+    }
 };
 
 inline bool PhysicalAddressData::HasValidPhysicalAddressRange() const
@@ -1963,7 +1982,7 @@ class SPIRVSimulator
     static bool ActualElementBytesOverlap(const StridedElementSpan& lhs, const StridedElementSpan& rhs);
     void InvalidateUniformDerivedClasses(const ExternalWriteFootprint& destination);
     static void InvalidateElementwiseSourceState(ElementwiseSourceState& source);
-    static bool MaterializeElementwiseSource(ElementwiseSourceState& source);
+    bool MaterializeElementwiseSource(ElementwiseSourceState& source);
     // Common outcome for compressed operations over a proven canonical
     // invocation domain. Callers decide whether Incomplete requires write-side
     // full dispatch or read-side coverage fallback.

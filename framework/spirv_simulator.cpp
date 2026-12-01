@@ -7665,6 +7665,18 @@ bool SPIRVSimulator::MaterializeElementwiseSource(ElementwiseSourceState& source
     // Publish only after every slot has been gathered. All ElementwiseSource
     // metadata sharing this state then observes the complete snapshot.
     source.packed_snapshot = std::move(candidate);
+    if (memory_flag_tracker_)
+    {
+        for (uint64_t i = 0; i < slots.count; ++i)
+        {
+            uint64_t source_address = 0;
+            (void)TryGetSpanElementAddress(slots, i, source_address);
+            memory_flag_tracker_->copy(
+                source_address,
+                bit_cast<uint64_t>(source.packed_snapshot.data() + i * slots.element_size),
+                slots.element_size);
+        }
+    }
     source.kind = ElementwiseSourceStorageKind::PackedSnapshot;
     return true;
 }
@@ -7809,6 +7821,37 @@ SPIRVSimulator::CompressedOperationResult SPIRVSimulator::TryCompressedElementwi
         std::memcpy(bit_cast<std::byte*>(destination_address),
                     packed_source + static_cast<size_t>(packed_offset),
                     static_cast<size_t>(destination.element_size));
+    }
+
+    // Publish the same complete copy relation as the byte writeback. Snapshot
+    // mappings retain the load-time lineage even after the source is overwritten.
+    if (memory_flag_tracker_)
+    {
+        for (uint64_t i = 0; i < destination.count; ++i)
+        {
+            uint64_t source_address      = 0;
+            uint64_t destination_address = 0;
+            (void)TryGetSpanElementAddress(destination, i, destination_address);
+            if (source->kind == ElementwiseSourceStorageKind::PackedSnapshot)
+            {
+                source_address = bit_cast<uint64_t>(
+                    source->packed_snapshot.data() + i * destination.element_size);
+            }
+            else
+            {
+                (void)TryGetSpanElementAddress(source->slots, i, source_address);
+            }
+            memory_flag_tracker_->copy(source_address, destination_address, destination.element_size);
+            memory_flag_tracker_->markLineage(
+                destination_address,
+                destination.element_size,
+                value_meta_[object_id].flags);
+        }
+    }
+
+    if (!exact_same_slot_mapping)
+    {
+        simulation_results_->elementwise_writebacks.push_back({ source->slots, destination, source->kind });
     }
 
     return CompressedOperationResult::Complete;
@@ -13271,7 +13314,8 @@ void SPIRVSimulator::Op_Store(const Instruction& instruction)
     should_track_memory_metadata &= data_sources.size() == 1;
     should_track_memory_metadata &= pointer.storage_class != spv::StorageClass::StorageClassFunction;
     should_track_memory_metadata &= pointer.storage_class != spv::StorageClass::StorageClassImage;
-    if (should_track_memory_metadata)
+    if (should_track_memory_metadata &&
+        !(compressed_writeback_done && value_meta_[result_id].elementwise_relation.source))
     {
         std::pair<std::byte*, uint64_t> resolved_pointer = ResolvePointerV(pointer);
         auto data_source = data_sources[0];
@@ -13282,8 +13326,17 @@ void SPIRVSimulator::Op_Store(const Instruction& instruction)
         if (src_pointer && dst_pointer)
         {
             size_t dsize = data_source.bitcount / 8;
-            memory_flag_tracker_->copy(src_pointer, dst_pointer, dsize);
-            memory_flag_tracker_->markLineage(dst_pointer, dsize, value_meta_[result_id].flags);
+            const StridedElementSpan& destination = value_meta_[pointer_id].strided_element_span;
+            const uint64_t count = compressed_writeback_done ? destination.count : 1;
+            for (uint64_t i = 0; i < count; ++i)
+            {
+                if (compressed_writeback_done)
+                {
+                    (void)TryGetSpanElementAddress(destination, i, dst_pointer);
+                }
+                memory_flag_tracker_->copy(src_pointer, dst_pointer, dsize);
+                memory_flag_tracker_->markLineage(dst_pointer, dsize, value_meta_[result_id].flags);
+            }
         }
         else
         {

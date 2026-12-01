@@ -926,6 +926,66 @@ TEST_F(CompressedElementwiseExternalStoreTests, LazySourceWritesAllStridedDestin
               ::SPIRVSimulator::ElementwiseSourceStorageKind::LazyHostShadow);
     EXPECT_TRUE(storage->packed_snapshot.empty());
     EXPECT_FALSE(simulation_results_storage_.full_dispatch_needed);
+    ASSERT_EQ(simulation_results_storage_.elementwise_writebacks.size(), 1u);
+    const ::SPIRVSimulator::ElementwiseWriteback& writeback =
+        simulation_results_storage_.elementwise_writebacks.front();
+    EXPECT_TRUE(writeback.IsValid());
+    EXPECT_EQ(writeback.source_slots, source_slots);
+    EXPECT_EQ(writeback.destination, destination_slots);
+    EXPECT_EQ(writeback.source_kind_at_write,
+              ::SPIRVSimulator::ElementwiseSourceStorageKind::LazyHostShadow);
+
+    Prepare(source_slots);
+    EXPECT_EQ(storage->kind,
+              ::SPIRVSimulator::ElementwiseSourceStorageKind::PackedSnapshot);
+    EXPECT_EQ(writeback.source_kind_at_write,
+              ::SPIRVSimulator::ElementwiseSourceStorageKind::LazyHostShadow);
+}
+
+TEST_F(CompressedElementwiseExternalStoreTests, EveryDestinationRetainsLoadTimeCopyLineage)
+{
+    for (bool snapshot : { false, true })
+    {
+        ::SPIRVSimulator::MemoryFlagTracker tracker;
+        memory_flag_tracker_ = &tracker;
+        const ::SPIRVSimulator::StridedElementSpan source_slots{
+            true, Address(16), -8, 3, sizeof(uint64_t),
+        };
+        const ::SPIRVSimulator::StridedElementSpan destination_slots{
+            true, Address(64), 16, 3, sizeof(uint64_t),
+        };
+        for (uint64_t i = 0; i < 3; ++i)
+        {
+            WriteBacking(i * 8, 100 + i);
+            tracker.write(Address(i * 8), 8, 0);
+        }
+        const auto original = tracker.queryDetailed(Address(8));
+        ASSERT_TRUE(original.has_value());
+        const auto source = CreateSource(kStoredValueId, source_slots);
+        ASSERT_NE(source, nullptr);
+        if (snapshot)
+        {
+            ASSERT_TRUE(MaterializeElementwiseSource(*source));
+            tracker.write(Address(0), 24, 0);
+            for (uint64_t i = 0; i < 3; ++i)
+            {
+                WriteBacking(i * 8, 999);
+            }
+        }
+        resolved_offset_ = 64;
+        ExecuteStore(destination_slots);
+        for (uint64_t i = 0; i < 3; ++i)
+        {
+            const auto mapping = tracker.queryDetailed(Address(64 + i * 16));
+            ASSERT_TRUE(mapping.has_value());
+            EXPECT_EQ(mapping->origin, ::SPIRVSimulator::MemoryFlagTracker::MappingOrigin::Copy);
+            EXPECT_EQ(mapping->root_address, Address(16 - i * 8));
+            EXPECT_EQ(ReadBacking(64 + i * 16), 102 - i);
+            EXPECT_FALSE(tracker.queryDetailed(Address(72 + i * 16)).has_value());
+        }
+        EXPECT_EQ(tracker.queryDetailed(Address(80))->fragment_id, original->fragment_id);
+        EXPECT_FALSE(simulation_results_storage_.full_dispatch_needed);
+    }
 }
 
 TEST_F(CompressedElementwiseExternalStoreTests, PackedSnapshotIsUsedInsteadOfCurrentSourceBytes)
@@ -982,6 +1042,14 @@ TEST_F(CompressedElementwiseExternalStoreTests, PackedSnapshotIsUsedInsteadOfCur
     EXPECT_EQ(storage->kind,
               ::SPIRVSimulator::ElementwiseSourceStorageKind::PackedSnapshot);
     EXPECT_FALSE(simulation_results_storage_.full_dispatch_needed);
+    ASSERT_EQ(simulation_results_storage_.elementwise_writebacks.size(), 1u);
+    const ::SPIRVSimulator::ElementwiseWriteback& writeback =
+        simulation_results_storage_.elementwise_writebacks.front();
+    EXPECT_TRUE(writeback.IsValid());
+    EXPECT_EQ(writeback.source_slots, source_slots);
+    EXPECT_EQ(writeback.destination, destination_slots);
+    EXPECT_EQ(writeback.source_kind_at_write,
+              ::SPIRVSimulator::ElementwiseSourceStorageKind::PackedSnapshot);
 }
 
 TEST_F(CompressedElementwiseExternalStoreTests,
@@ -1031,6 +1099,7 @@ TEST_F(CompressedElementwiseExternalStoreTests,
 
     EXPECT_EQ(write_count_, 1u);
     EXPECT_TRUE(simulation_results_storage_.full_dispatch_needed);
+    EXPECT_TRUE(simulation_results_storage_.elementwise_writebacks.empty());
 }
 
 class CompressedFixedValueExternalStoreTests : public ExternalWriteElementwiseSourcePreparationTests
