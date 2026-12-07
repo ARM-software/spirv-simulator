@@ -218,6 +218,12 @@ struct ComputeLocalSize
     bool valid = false;
 };
 
+struct DrawInstances
+{
+    uint32_t first_instance;
+    uint32_t instance_count;
+};
+
 struct SimulationData
 {
     // The SPIR-V ID of the entry point to use
@@ -259,6 +265,9 @@ struct SimulationData
     bool has_compute_num_workgroups = false;
     ComputeDispatchDimensions compute_num_workgroups;
     ComputeDispatchDimensions base_workgroups = { 0, 0, 0 };
+
+    // InstanceIndex range for the current vertex draw, when known.
+    std::optional<DrawInstances> draw_instances;
 
     // Optional override. If valid is false, the simulator will derive local size
     // from the selected entry point's execution mode when the shader provides it.
@@ -1896,7 +1905,7 @@ class SPIRVSimulator
     void ProjectAggregateSubobjectInvocationDependence(uint32_t                     result_id,
                                                        const ValueMetadata&         source_meta,
                                                        const std::vector<uint32_t>& selected_path);
-    bool TrySetComputeBuiltinValueAndMetadata(uint32_t result_id, const PointerV& pointer, uint32_t type_id);
+    bool TrySetBuiltinValueAndMetadata(uint32_t result_id, const PointerV& pointer, uint32_t type_id);
     bool TryGetFixedNonNegativeIntegerScalar(uint32_t result_id, uint64_t& out_value) const;
     bool TryGetInvocationAffineOperand(uint32_t operand_id, InvocationLinearizationInfo& out) const;
     bool TryPropagateBinaryInvocationAffineAdd(uint32_t lhs_id,

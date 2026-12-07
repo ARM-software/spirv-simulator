@@ -5670,7 +5670,7 @@ void SPIRVSimulator::ProjectAggregateSubobjectInvocationDependence(uint32_t     
     }
 }
 
-bool SPIRVSimulator::TrySetComputeBuiltinValueAndMetadata(uint32_t result_id, const PointerV& pointer, uint32_t type_id)
+bool SPIRVSimulator::TrySetBuiltinValueAndMetadata(uint32_t result_id, const PointerV& pointer, uint32_t type_id)
 {
     if (pointer.storage_class != spv::StorageClass::StorageClassInput || pointer.base_result_id == 0)
     {
@@ -5786,6 +5786,48 @@ bool SPIRVSimulator::TrySetComputeBuiltinValueAndMetadata(uint32_t result_id, co
 
     switch (builtin)
     {
+        case spv::BuiltIn::BuiltInInstanceIndex:
+        {
+            if (!simulation_data_->draw_instances || !pointer.idx_path.empty() ||
+                result_type.kind != Type::Kind::Int || result_type.scalar.width != 32)
+            {
+                return false;
+            }
+
+            const DrawInstances& draw = *simulation_data_->draw_instances;
+            if (draw.instance_count == 0)
+            {
+                return false;
+            }
+
+            const uint64_t first = draw.first_instance;
+            const uint64_t last = first + draw.instance_count - 1;
+            const uint64_t max_index = result_type.scalar.is_signed
+                ? uint64_t(std::numeric_limits<int32_t>::max())
+                : uint64_t(std::numeric_limits<uint32_t>::max());
+            if (last > max_index)
+            {
+                return false;
+            }
+
+            if (result_type.scalar.is_signed)
+            {
+                SetValue(result_id, int64_t(first));
+            }
+            else
+            {
+                SetValue(result_id, first);
+            }
+            if (draw.instance_count == 1)
+            {
+                value_meta_[result_id].invocation_dependence = InvocationDependence::Invariant;
+            }
+            else
+            {
+                set_scalar_range(first, last);
+            }
+            return true;
+        }
         case spv::BuiltIn::BuiltInNumWorkgroups:
         {
             if (simulation_data_->has_compute_num_workgroups == false)
@@ -12873,8 +12915,8 @@ void SPIRVSimulator::Op_Load(const Instruction& instruction)
 
     const PointerV& pointer = std::get<PointerV>(GetValue(pointer_id));
 
-    const bool is_compute_builtin_load = TrySetComputeBuiltinValueAndMetadata(result_id, pointer, type_id);
-    if (!is_compute_builtin_load)
+    const bool is_builtin_load = TrySetBuiltinValueAndMetadata(result_id, pointer, type_id);
+    if (!is_builtin_load)
     {
         // TODO: Compare pointer with candidates here and track
         const std::optional<Value> pointee_value = ReadPointer(pointer);
@@ -12885,7 +12927,7 @@ void SPIRVSimulator::Op_Load(const Instruction& instruction)
         SetValue(result_id, *pointee_value);
     }
 
-    if (!is_compute_builtin_load &&
+    if (!is_builtin_load &&
         (pointer.storage_class == spv::StorageClass::StorageClassPushConstant ||
          pointer.storage_class == spv::StorageClass::StorageClassUniform ||
          pointer.storage_class == spv::StorageClass::StorageClassUniformConstant ||

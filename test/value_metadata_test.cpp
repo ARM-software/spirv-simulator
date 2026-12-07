@@ -48,6 +48,7 @@ class ComputeBuiltinProvenanceTests : public ::SPIRVSimulator::SPIRVSimulator,
         active_compute_local_size_ = { 4, 6, 8, true };
 
         types_[CommonTypes::u32] = ::SPIRVSimulator::Type::Int(32, false);
+        types_[CommonTypes::i32] = ::SPIRVSimulator::Type::Int(32, true);
         types_[CommonTypes::uvec3] =
             ::SPIRVSimulator::Type::Vector(CommonTypes::u32, 3);
         values_.resize(kResultId + 1);
@@ -71,7 +72,7 @@ class ComputeBuiltinProvenanceTests : public ::SPIRVSimulator::SPIRVSimulator,
         pointer.base_result_id = kBuiltinVariableId;
         pointer.storage_class = spv::StorageClass::StorageClassInput;
         pointer.idx_path = std::move(component_path);
-        return TrySetComputeBuiltinValueAndMetadata(kResultId, pointer, type_id);
+        return TrySetBuiltinValueAndMetadata(kResultId, pointer, type_id);
     }
 
     void ExpectRange(const ::SPIRVSimulator::DenseValueRangeInfo& range,
@@ -132,6 +133,51 @@ class ComputeBuiltinProvenanceTests : public ::SPIRVSimulator::SPIRVSimulator,
     ::SPIRVSimulator::SimulationData input_data_;
     ::SPIRVSimulator::SimulationResults simulation_results_storage_;
 };
+
+TEST_F(ComputeBuiltinProvenanceTests, InstanceIndexUsesFirstInstanceAndCount)
+{
+    input_data_.draw_instances = ::SPIRVSimulator::DrawInstances{ 5, 3 };
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), 5);
+    const auto& meta = value_meta_[kResultId];
+    EXPECT_EQ(meta.invocation_dependence, ::SPIRVSimulator::InvocationDependence::Varying);
+    EXPECT_NE(meta.flags & SPS_FLAG_THREAD_SPECIFIC, 0u);
+    EXPECT_TRUE(meta.value_range.valid);
+    EXPECT_TRUE(meta.value_range.thread_dependent);
+    EXPECT_TRUE(meta.value_range.dense_range);
+    EXPECT_EQ(meta.value_range.min, 5u);
+    EXPECT_EQ(meta.value_range.max, 7u);
+    EXPECT_EQ(meta.value_range.stride, 1u);
+    EXPECT_FALSE(meta.value_range.invocation_linearization.valid);
+}
+
+TEST_F(ComputeBuiltinProvenanceTests, InstanceIndexIsInvariantForSingleInstance)
+{
+    input_data_.draw_instances = ::SPIRVSimulator::DrawInstances{ 5, 1 };
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), 5);
+    const auto& meta = value_meta_[kResultId];
+    EXPECT_EQ(meta.invocation_dependence, ::SPIRVSimulator::InvocationDependence::Invariant);
+    EXPECT_EQ(meta.flags & SPS_FLAG_THREAD_SPECIFIC, 0u);
+    EXPECT_FALSE(meta.value_range.valid);
+}
+
+TEST_F(ComputeBuiltinProvenanceTests, InstanceIndexRejectsMissingEmptyAndOutOfRangeDraws)
+{
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::i32));
+
+    input_data_.draw_instances = ::SPIRVSimulator::DrawInstances{ 5, 0 };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::i32));
+
+    input_data_.draw_instances = ::SPIRVSimulator::DrawInstances{ std::numeric_limits<int32_t>::max(), 2 };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::i32));
+    EXPECT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::u32));
+
+    input_data_.draw_instances = ::SPIRVSimulator::DrawInstances{ std::numeric_limits<uint32_t>::max(), 2 };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::u32));
+}
 
 TEST_F(ComputeBuiltinProvenanceTests,
        WorkgroupIdSetsOnlyWorkgroupComponentProvenance)
