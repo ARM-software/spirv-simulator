@@ -5788,6 +5788,42 @@ bool SPIRVSimulator::TrySetBuiltinValueAndMetadata(uint32_t result_id, const Poi
 
     switch (builtin)
     {
+        case spv::BuiltIn::BuiltInBaseInstance:
+        case spv::BuiltIn::BuiltInBaseVertex:
+        case spv::BuiltIn::BuiltInDrawIndex:
+        {
+            if (!simulation_data_->draw_parameters || !pointer.idx_path.empty() ||
+                result_type.kind != Type::Kind::Int || result_type.scalar.width != 32)
+            {
+                return false;
+            }
+
+            const DrawParameters& draw = *simulation_data_->draw_parameters;
+            uint32_t raw_value = 0;
+            if (builtin == spv::BuiltIn::BuiltInBaseInstance)
+            {
+                raw_value = draw.base_instance;
+            }
+            else if (builtin == spv::BuiltIn::BuiltInBaseVertex)
+            {
+                raw_value = draw.base_vertex;
+            }
+            else
+            {
+                raw_value = draw.draw_index;
+            }
+
+            if (result_type.scalar.is_signed)
+            {
+                SetValue(result_id, static_cast<int64_t>(bit_cast<int32_t>(raw_value)));
+            }
+            else
+            {
+                SetValue(result_id, static_cast<uint64_t>(raw_value));
+            }
+            value_meta_[result_id].invocation_dependence = InvocationDependence::Invariant;
+            return true;
+        }
         case spv::BuiltIn::BuiltInInstanceIndex:
         {
             if (!simulation_data_->draw_instances || !pointer.idx_path.empty() ||
@@ -13049,13 +13085,17 @@ void SPIRVSimulator::Op_Load(const Instruction& instruction)
         }
     }
 
-    if (pointer.storage_class == spv::StorageClass::StorageClassInput ||
-        pointer.storage_class == spv::StorageClass::StorageClassOutput)
+    if (!is_builtin_load &&
+        (pointer.storage_class == spv::StorageClass::StorageClassInput ||
+         pointer.storage_class == spv::StorageClass::StorageClassOutput))
     {
         SetIsArbitrary(result_id);
     }
 
-    TransferFlagsFromPointee(result_id, pointer);
+    if (!is_builtin_load)
+    {
+        TransferFlagsFromPointee(result_id, pointer);
+    }
 }
 
 void SPIRVSimulator::Op_CopyObject(const Instruction& instruction)

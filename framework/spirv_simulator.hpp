@@ -224,6 +224,13 @@ struct DrawInstances
     uint32_t instance_count;
 };
 
+struct DrawParameters
+{
+    uint32_t base_instance;
+    uint32_t base_vertex;
+    uint32_t draw_index;
+};
+
 struct SimulationData
 {
     // The SPIR-V ID of the entry point to use
@@ -268,6 +275,9 @@ struct SimulationData
 
     // InstanceIndex range for the current vertex draw, when known.
     std::optional<DrawInstances> draw_instances;
+
+    // Dynamically uniform parameters for the current vertex draw, when known.
+    std::optional<DrawParameters> draw_parameters;
 
     // Optional override. If valid is false, the simulator will derive local size
     // from the selected entry point's execution mode when the shader provides it.

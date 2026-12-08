@@ -179,6 +179,37 @@ TEST_F(ComputeBuiltinProvenanceTests, InstanceIndexRejectsMissingEmptyAndOutOfRa
     EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInInstanceIndex, CommonTypes::u32));
 }
 
+TEST_F(ComputeBuiltinProvenanceTests, DrawParametersProduceInvariantScalars)
+{
+    input_data_.draw_parameters = ::SPIRVSimulator::DrawParameters{
+        4, ::SPIRVSimulator::bit_cast<uint32_t>(int32_t(-3)), 1
+    };
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInBaseInstance, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), 4);
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              ::SPIRVSimulator::InvocationDependence::Invariant);
+    EXPECT_FALSE(value_meta_[kResultId].value_range.valid);
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInBaseVertex, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), -3);
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              ::SPIRVSimulator::InvocationDependence::Invariant);
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInDrawIndex, CommonTypes::u32));
+    EXPECT_EQ(std::get<uint64_t>(GetValue(kResultId)), 1u);
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              ::SPIRVSimulator::InvocationDependence::Invariant);
+}
+
+TEST_F(ComputeBuiltinProvenanceTests, DrawParametersRejectMissingDataAndComponentLoads)
+{
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInBaseInstance, CommonTypes::i32));
+
+    input_data_.draw_parameters = ::SPIRVSimulator::DrawParameters{ 4, 3, 1 };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInBaseVertex, CommonTypes::i32, { 0 }));
+}
+
 TEST_F(ComputeBuiltinProvenanceTests,
        WorkgroupIdSetsOnlyWorkgroupComponentProvenance)
 {
@@ -346,7 +377,7 @@ TEST_F(ComputeBuiltinProvenanceTests,
 }
 
 TEST_F(ComputeBuiltinProvenanceTests,
-       OpLoadKeepsComputeBuiltinProducerAuthoritative)
+       OpLoadKeepsBuiltinProducerAuthoritative)
 {
     decorators_[kBuiltinVariableId] = {
         ::SPIRVSimulator::DecorationInfo{
@@ -356,7 +387,7 @@ TEST_F(ComputeBuiltinProvenanceTests,
     };
     values_[kBuiltinVariableId] = ::SPIRVSimulator::PointerV{
         1,
-        0,
+        SPS_FLAG_UNINITIALIZED | SPS_FLAG_IS_ARBITRARY | SPS_FLAG_THREAD_SPECIFIC,
         CommonTypes::uvec3,
         kBuiltinVariableId,
         spv::StorageClass::StorageClassInput,
@@ -385,7 +416,9 @@ TEST_F(ComputeBuiltinProvenanceTests,
     EXPECT_EQ(result_meta.component_invocation_dependence,
               (std::vector<::SPIRVSimulator::InvocationDependence>(
                   3, ::SPIRVSimulator::InvocationDependence::Invariant)));
-    EXPECT_EQ(result_meta.flags & SPS_FLAG_THREAD_SPECIFIC, 0u);
+    EXPECT_EQ(result_meta.flags &
+                  (SPS_FLAG_UNINITIALIZED | SPS_FLAG_IS_ARBITRARY | SPS_FLAG_THREAD_SPECIFIC),
+              0u);
 }
 
 class ExternalLoadInvocationDependenceTests
