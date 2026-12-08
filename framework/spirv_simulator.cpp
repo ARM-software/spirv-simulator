@@ -1536,6 +1536,8 @@ bool SPIRVSimulator::ExecuteInstruction(const Instruction& instruction, bool dum
             R(Op_RayQueryGetIntersectionTKHR)
         case spv::Op::OpRayQueryGetIntersectionTypeKHR:
             R(Op_RayQueryGetIntersectionTypeKHR)
+        case spv::Op::OpRayQueryGetIntersectionObjectToWorldKHR:
+            R(Op_RayQueryGetIntersectionObjectToWorldKHR)
         case spv::Op::OpRayQueryGetIntersectionWorldToObjectKHR:
             R(Op_RayQueryGetIntersectionWorldToObjectKHR)
         case spv::Op::OpRayQueryGetIntersectionObjectRayDirectionKHR:
@@ -24173,6 +24175,18 @@ void SPIRVSimulator::Op_RayQueryGetIntersectionTypeKHR(const Instruction& instru
     Value result = MakeDefault(type_id);
 
     SetValue(result_id, result);
+    SetIsArbitrary(result_id);
+}
+
+void SPIRVSimulator::Op_RayQueryGetIntersectionObjectToWorldKHR(const Instruction& instruction)
+{
+    assert(instruction.opcode == spv::Op::OpRayQueryGetIntersectionObjectToWorldKHR);
+
+    const uint32_t type_id   = instruction.words[1];
+    const uint32_t result_id = instruction.words[2];
+
+    // Ray traversal is approximated, so the hit's object-to-world transform is unknown.
+    SetValue(result_id, MakeDefault(type_id));
     SetIsArbitrary(result_id);
 }
 

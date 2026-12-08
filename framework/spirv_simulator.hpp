@@ -2504,6 +2504,7 @@ class SPIRVSimulator
     void Op_RayQueryGetIntersectionPrimitiveIndexKHR(const Instruction&);
     void Op_RayQueryGetIntersectionTKHR(const Instruction&);
     void Op_RayQueryGetIntersectionTypeKHR(const Instruction&);
+    void Op_RayQueryGetIntersectionObjectToWorldKHR(const Instruction&);
     void Op_RayQueryGetIntersectionWorldToObjectKHR(const Instruction&);
     void Op_RayQueryConfirmIntersectionKHR(const Instruction&);
     void Op_RayQueryGetIntersectionObjectRayDirectionKHR(const Instruction&);

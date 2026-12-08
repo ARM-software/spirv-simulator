@@ -185,6 +185,46 @@ TEST_F(MeshShaderInstructionTests, EmitMeshTasksTerminatesCalledFunctionAndCalle
 
 namespace
 {
+class RayQueryTransformTests : public SPIRVSimulatorMockBase, public ::testing::Test
+{};
+
+TEST_F(RayQueryTransformTests, ObjectToWorldReturnsArbitraryMatrix)
+{
+    constexpr uint32_t float_type_id   = 1;
+    constexpr uint32_t column_type_id  = 2;
+    constexpr uint32_t matrix_type_id  = 3;
+    constexpr uint32_t result_id       = 4;
+    constexpr uint32_t ray_query_id    = 5;
+    constexpr uint32_t intersection_id = 6;
+    constexpr auto     opcode          = spv::Op::OpRayQueryGetIntersectionObjectToWorldKHR;
+
+    const auto              float_type  = ::SPIRVSimulator::Type::Float(32);
+    const auto              column_type = ::SPIRVSimulator::Type::Vector(float_type_id, 3);
+    const auto              matrix_type = ::SPIRVSimulator::Type::Matrix(column_type_id, 4);
+    ::SPIRVSimulator::Value result;
+    EXPECT_CALL(*this, GetTypeByTypeId(float_type_id)).WillRepeatedly(ReturnRef(float_type));
+    EXPECT_CALL(*this, GetTypeByTypeId(column_type_id)).WillRepeatedly(ReturnRef(column_type));
+    EXPECT_CALL(*this, GetTypeByTypeId(matrix_type_id)).WillRepeatedly(ReturnRef(matrix_type));
+    EXPECT_CALL(*this, SetValue(result_id, _, true)).WillOnce(SaveArg<1>(&result));
+    value_meta_.resize(result_id + 1);
+
+    const std::vector<uint32_t> words{
+        (5u << 16) | static_cast<uint32_t>(opcode), matrix_type_id, result_id, ray_query_id, intersection_id,
+    };
+    ASSERT_TRUE(ExecuteInstruction({ .opcode = opcode, .word_count = 5, .words = words }));
+    EXPECT_TRUE(ValueIsArbitrary(result_id));
+
+    const auto* matrix = std::get_if<std::shared_ptr<::SPIRVSimulator::MatrixV>>(&result);
+    ASSERT_NE(matrix, nullptr);
+    ASSERT_EQ((*matrix)->cols.size(), 4u);
+    for (const auto& column : (*matrix)->cols)
+    {
+        const auto* vector = std::get_if<std::shared_ptr<::SPIRVSimulator::VectorV>>(&column);
+        ASSERT_NE(vector, nullptr);
+        EXPECT_EQ((*vector)->elems.size(), 3u);
+    }
+}
+
 ::SPIRVSimulator::SimulationResults SimulateShader(const char* shader_name)
 {
     ::SPIRVSimulator::MemoryFlagTracker memory_tracker;
