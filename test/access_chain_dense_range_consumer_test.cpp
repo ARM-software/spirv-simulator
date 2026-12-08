@@ -395,7 +395,9 @@ TEST_F(AccessChainShaderTests, DirectIndexCoversBothWrites)
 TEST_F(AccessChainShaderTests, FixedBaseCoversOneRow)
 {
     ASSERT_NO_FATAL_FAILURE(RunShader("fixed_base"));
-    ExpectFullDispatchFallback();
+    ExpectExactWriteCoverage({ 0, 4 });
+    const std::array<uint32_t, 32> expected{ 1, 1 };
+    EXPECT_EQ(backing_, expected);
 }
 
 TEST_F(AccessChainShaderTests, PackedPointerTableEnumeratesSlots)

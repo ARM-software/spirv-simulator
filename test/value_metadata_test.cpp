@@ -210,6 +210,44 @@ TEST_F(ComputeBuiltinProvenanceTests, DrawParametersRejectMissingDataAndComponen
     EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInBaseVertex, CommonTypes::i32, { 0 }));
 }
 
+TEST_F(ComputeBuiltinProvenanceTests, VertexIndexUsesFirstVertexAndCount)
+{
+    input_data_.draw_vertices = ::SPIRVSimulator::DrawVertices{ 2, 3 };
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInVertexIndex, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), 2);
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              ::SPIRVSimulator::InvocationDependence::Varying);
+    EXPECT_TRUE(value_meta_[kResultId].value_range.valid);
+    EXPECT_TRUE(value_meta_[kResultId].value_range.dense_range);
+    EXPECT_EQ(value_meta_[kResultId].value_range.min, 2u);
+    EXPECT_EQ(value_meta_[kResultId].value_range.max, 4u);
+}
+
+TEST_F(ComputeBuiltinProvenanceTests, VertexIndexIsInvariantForSingleVertex)
+{
+    input_data_.draw_vertices = ::SPIRVSimulator::DrawVertices{ 7, 1 };
+
+    ASSERT_TRUE(ProduceBuiltin(spv::BuiltIn::BuiltInVertexIndex, CommonTypes::i32));
+    EXPECT_EQ(std::get<int64_t>(GetValue(kResultId)), 7);
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              ::SPIRVSimulator::InvocationDependence::Invariant);
+    EXPECT_FALSE(value_meta_[kResultId].value_range.valid);
+}
+
+TEST_F(ComputeBuiltinProvenanceTests, VertexIndexRejectsMissingEmptyAndOutOfRangeDraws)
+{
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInVertexIndex, CommonTypes::i32));
+
+    input_data_.draw_vertices = ::SPIRVSimulator::DrawVertices{ 0, 0 };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInVertexIndex, CommonTypes::i32));
+
+    input_data_.draw_vertices = ::SPIRVSimulator::DrawVertices{
+        uint32_t(std::numeric_limits<int32_t>::max()), 2
+    };
+    EXPECT_FALSE(ProduceBuiltin(spv::BuiltIn::BuiltInVertexIndex, CommonTypes::i32));
+}
+
 TEST_F(ComputeBuiltinProvenanceTests,
        WorkgroupIdSetsOnlyWorkgroupComponentProvenance)
 {
@@ -557,6 +595,20 @@ TEST_F(ExternalLoadInvocationDependenceTests,
     EXPECT_TRUE(result_meta.component_ranges.empty());
     EXPECT_TRUE(result_meta.subobject_scalar_ranges.empty());
     EXPECT_FALSE(result_meta.address_range_valid);
+}
+
+TEST_F(ExternalLoadInvocationDependenceTests,
+       InvariantPushConstantAddressProducesInvariantValue)
+{
+    ::SPIRVSimulator::PointerV& pointer =
+        std::get<::SPIRVSimulator::PointerV>(values_[kPointerId]);
+    pointer.storage_class = spv::StorageClass::StorageClassPushConstant;
+    value_meta_[kPointerId].invocation_dependence = Dependence::Invariant;
+
+    ExecuteLoad(CommonTypes::u64);
+
+    EXPECT_EQ(value_meta_[kResultId].invocation_dependence,
+              Dependence::Invariant);
 }
 
 class CopyInvocationDependenceTests : public SPIRVSimulatorMockBase,

@@ -4776,6 +4776,14 @@ void SPIRVSimulator::FinalizeExternalLoadInvocationDependence(uint32_t result_id
     const ValueMetadata& pointer_meta = value_meta_[pointer_id];
     ValueMetadata&       result_meta  = value_meta_[result_id];
 
+    const PointerV& pointer = std::get<PointerV>(GetValue(pointer_id));
+    if (pointer.storage_class == spv::StorageClass::StorageClassPushConstant &&
+        pointer_meta.invocation_dependence == InvocationDependence::Invariant)
+    {
+        result_meta.invocation_dependence = InvocationDependence::Invariant;
+        return;
+    }
+
     if (pointer_meta.strided_element_span.valid ||
         pointer_meta.invocation_dependence == InvocationDependence::Varying)
     {
@@ -5857,6 +5865,48 @@ bool SPIRVSimulator::TrySetBuiltinValueAndMetadata(uint32_t result_id, const Poi
                 SetValue(result_id, first);
             }
             if (draw.instance_count == 1)
+            {
+                value_meta_[result_id].invocation_dependence = InvocationDependence::Invariant;
+            }
+            else
+            {
+                set_scalar_range(first, last);
+            }
+            return true;
+        }
+        case spv::BuiltIn::BuiltInVertexIndex:
+        {
+            if (!simulation_data_->draw_vertices || !pointer.idx_path.empty() ||
+                result_type.kind != Type::Kind::Int || result_type.scalar.width != 32)
+            {
+                return false;
+            }
+
+            const DrawVertices& draw = *simulation_data_->draw_vertices;
+            if (draw.vertex_count == 0)
+            {
+                return false;
+            }
+
+            const uint64_t first = draw.first_vertex;
+            const uint64_t last = first + draw.vertex_count - 1;
+            const uint64_t max_index = result_type.scalar.is_signed
+                ? uint64_t(std::numeric_limits<int32_t>::max())
+                : uint64_t(std::numeric_limits<uint32_t>::max());
+            if (last > max_index)
+            {
+                return false;
+            }
+
+            if (result_type.scalar.is_signed)
+            {
+                SetValue(result_id, int64_t(first));
+            }
+            else
+            {
+                SetValue(result_id, first);
+            }
+            if (draw.vertex_count == 1)
             {
                 value_meta_[result_id].invocation_dependence = InvocationDependence::Invariant;
             }
@@ -7467,12 +7517,45 @@ void SPIRVSimulator::MaybeCompactElementwiseSourceRegistry()
     RecomputeElementwiseSourceCompactionThreshold();
 }
 
+bool SPIRVSimulator::TryGetExternalWriteSpan(uint32_t pointer_id, StridedElementSpan& out_span) const
+{
+    out_span = {};
+    const ValueMetadata& metadata = value_meta_[pointer_id];
+    if (metadata.strided_element_span.valid)
+    {
+        out_span = metadata.strided_element_span;
+        return true;
+    }
+
+    if (!metadata.address_range_valid || metadata.address_range_stride == 0 ||
+        metadata.address_range_stride > static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) ||
+        metadata.address_element_size == 0 ||
+        metadata.address_range_stride < metadata.address_element_size ||
+        metadata.address_range_max < metadata.address_range_min)
+    {
+        return false;
+    }
+
+    const uint64_t address_span = metadata.address_range_max - metadata.address_range_min;
+    if ((address_span % metadata.address_range_stride) != 0)
+    {
+        return false;
+    }
+
+    out_span.valid = true;
+    out_span.first_address = metadata.address_range_min;
+    out_span.byte_stride = static_cast<int64_t>(metadata.address_range_stride);
+    out_span.count = (address_span / metadata.address_range_stride) + 1;
+    out_span.element_size = metadata.address_element_size;
+    return true;
+}
+
 ExternalWriteFootprint SPIRVSimulator::BuildExternalWriteFootprint(uint32_t pointer_id, const PointerV& pointer) const
 {
     ExternalWriteFootprint footprint;
 
-    const StridedElementSpan& span = value_meta_[pointer_id].strided_element_span;
-    if (span.valid)
+    StridedElementSpan span;
+    if (TryGetExternalWriteSpan(pointer_id, span))
     {
         footprint.kind = ExternalWriteFootprint::Kind::ExactSpan;
         footprint.span = span;
@@ -7941,13 +8024,12 @@ SPIRVSimulator::CompressedOperationResult SPIRVSimulator::TryCompressedFixedValu
     uint32_t pointer_id,
     uint32_t object_id)
 {
-    const StridedElementSpan& destination = value_meta_[pointer_id].strided_element_span;
-    const ValueMetadata&      object_meta = value_meta_[object_id];
+    StridedElementSpan destination;
+    const ValueMetadata& object_meta = value_meta_[object_id];
 
-    // A destination without a canonical invocation-to-slot mapping is not a
-    // compressed-store consumer. Likewise, a value without a whole-object
-    // invariant proof does not belong to the fixed broadcast mode.
-    if (!destination.valid ||
+    // Fixed-value broadcast needs complete slot coverage, but unlike an
+    // elementwise copy it does not require canonical invocation ordering.
+    if (!TryGetExternalWriteSpan(pointer_id, destination) ||
         object_meta.invocation_dependence != InvocationDependence::Invariant)
     {
         return CompressedOperationResult::NotApplicable;
@@ -12860,6 +12942,10 @@ void SPIRVSimulator::Op_Variable(const Instruction& instruction)
     }
 
     SetValue(result_id, new_pointer);
+    if (type.pointer.storage_class == spv::StorageClass::StorageClassPushConstant)
+    {
+        value_meta_[result_id].invocation_dependence = InvocationDependence::Invariant;
+    }
     SetFlags(result_id, pointer_flags);
     SetFlagsPointee(result_id, pointee_flags);
 }
@@ -13410,7 +13496,10 @@ void SPIRVSimulator::Op_Store(const Instruction& instruction)
         if (src_pointer && dst_pointer)
         {
             size_t dsize = data_source.bitcount / 8;
-            const StridedElementSpan& destination = value_meta_[pointer_id].strided_element_span;
+            StridedElementSpan destination;
+            const bool has_destination = TryGetExternalWriteSpan(pointer_id, destination);
+            assertmc(!compressed_writeback_done || has_destination,
+                     "Completed compressed store has no valid destination span");
             const uint64_t count = compressed_writeback_done ? destination.count : 1;
             for (uint64_t i = 0; i < count; ++i)
             {
@@ -13442,8 +13531,9 @@ void SPIRVSimulator::Op_Store(const Instruction& instruction)
         memory_flag_tracker_ &&
         CanWriteValueTypeCarryHandlePayload(GetTypeByTypeId(GetTypeID(result_id))))
     {
-        const StridedElementSpan& destination = value_meta_[pointer_id].strided_element_span;
-        assertmc(destination.valid, "Completed compressed store has no valid destination span");
+        StridedElementSpan destination;
+        assertmc(TryGetExternalWriteSpan(pointer_id, destination),
+                 "Completed compressed store has no valid destination span");
 
         if (!memory_flag_tracker_->markUniformDerivedClass(
                 destination.first_address,

@@ -224,6 +224,12 @@ struct DrawInstances
     uint32_t instance_count;
 };
 
+struct DrawVertices
+{
+    uint32_t first_vertex;
+    uint32_t vertex_count;
+};
+
 struct DrawParameters
 {
     uint32_t base_instance;
@@ -275,6 +281,9 @@ struct SimulationData
 
     // InstanceIndex range for the current vertex draw, when known.
     std::optional<DrawInstances> draw_instances;
+
+    // VertexIndex range for the current non-indexed vertex draw, when known.
+    std::optional<DrawVertices> draw_vertices;
 
     // Dynamically uniform parameters for the current vertex draw, when known.
     std::optional<DrawParameters> draw_parameters;
@@ -1997,6 +2006,7 @@ class SPIRVSimulator
     bool TryCreateLazyElementwiseSource(uint32_t result_id, const StridedElementSpan& slots);
     void RecomputeElementwiseSourceCompactionThreshold();
     void MaybeCompactElementwiseSourceRegistry();
+    bool TryGetExternalWriteSpan(uint32_t pointer_id, StridedElementSpan& out_span) const;
     ExternalWriteFootprint BuildExternalWriteFootprint(uint32_t pointer_id, const PointerV& pointer) const;
     static bool ActualElementBytesOverlap(const StridedElementSpan& lhs, const StridedElementSpan& rhs);
     void InvalidateUniformDerivedClasses(const ExternalWriteFootprint& destination);
