@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1240" height="580" viewBox="0 0 1240 580" role="img" aria-labelledby="title description">
+  <title id="title">How the SPIR-V simulator works</title>
+  <desc id="description">The caller supplies SPIR-V and host-side data. The simulator decodes instructions, builds a control-flow graph, simulates relevant operations, and traces pbuffer pointers back to their data sources. It uses a shared memory flag tracker for markings and lineage. Results include pointer findings, writebacks, and coverage flags.</desc>
+
+  <rect width="1240" height="580" fill="#f3f6fa"/>
+  <path d="M48 108H1192" stroke="#cbd7e3"/>
+  <g fill="#142b40" font-family="Noto Sans, DejaVu Sans, sans-serif">
+    <text x="48" y="77" font-size="38" font-weight="700">How the SPIR-V simulator works</text>
+
+    <g font-size="15" font-weight="700" letter-spacing="1.35" fill="#425e74">
+      <text x="48" y="149">INPUTS</text>
+      <text x="384" y="149">SIMULATION</text>
+      <text x="888" y="149">OUTPUTS</text>
+    </g>
+
+    <g fill="none" stroke="#507088" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M320 236H350V309H374M368 303L374 309 368 315"/>
+      <path d="M320 377H350V309"/>
+      <path d="M824 309H878M872 303L878 309 872 315"/>
+      <path d="M604 453V479M599 458L604 453 609 458M599 474L604 479 609 474"/>
+    </g>
+
+    <g fill="#fff" stroke="#cbd7e3">
+      <rect x="48" y="170" width="272" height="132" rx="14"/>
+      <rect x="48" y="314" width="272" height="134" rx="14"/>
+      <rect x="888" y="170" width="304" height="278" rx="14"/>
+    </g>
+
+    <g font-size="20" font-weight="700">
+      <text x="70" y="206">SPIR-V module</text>
+      <text x="70" y="350">Host-side inputs</text>
+      <text x="910" y="206">Pointer findings</text>
+      <text x="910" y="302">Memory writebacks</text>
+      <text x="910" y="386">Coverage flags</text>
+    </g>
+    <g font-size="15" fill="#425e74">
+      <text x="70" y="233">Binary shader code</text>
+      <text x="70" y="256">Selected entry point</text>
+      <text x="70" y="377">Buffer mappings and constants</text>
+      <text x="70" y="400">Draw or dispatch parameters</text>
+      <text x="910" y="232">Pbuffer pointers and their</text>
+      <text x="910" y="254">data sources</text>
+      <text x="910" y="327">Relevant writes and copies</text>
+      <text x="910" y="411">Read- and write-side limitations</text>
+    </g>
+    <path d="M910 273H1170M910 358H1170" stroke="#dce5ee"/>
+
+    <rect x="384" y="170" width="440" height="278" rx="14" fill="#14354b"/>
+    <path d="M412 210V391" stroke="#6f9eac" stroke-width="1.5"/>
+    <g fill="#8de0cf">
+      <circle cx="412" cy="207" r="5"/>
+      <circle cx="412" cy="291" r="5"/>
+      <circle cx="412" cy="389" r="5"/>
+    </g>
+    <g fill="#fff" font-size="20" font-weight="700">
+      <text x="432" y="214">Decode the shader</text>
+      <text x="432" y="298">Simulate relevant operations</text>
+      <text x="432" y="396">Trace tracked values to their sources</text>
+    </g>
+    <g fill="#d6e6ee" font-size="15">
+      <text x="432" y="240">Parse instructions and build the control-flow graph</text>
+      <text x="432" y="324">Explore paths when conditions are arbitrary</text>
+      <text x="432" y="346">Use dense ranges where possible</text>
+      <text x="432" y="422">Record contributing input bits and follow copy lineage</text>
+    </g>
+
+    <rect x="384" y="484" width="440" height="62" rx="12" fill="#e3f2ef" stroke="#abcfc6"/>
+    <text x="406" y="509" font-size="17" font-weight="700" fill="#18534e">Memory flag tracker</text>
+    <text x="406" y="531" font-size="14" fill="#315c59">Host-write provenance, markings, and lineage across runs</text>
+  </g>
+</svg>

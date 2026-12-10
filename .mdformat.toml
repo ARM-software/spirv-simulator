@@ -1,0 +1,4 @@
+# Install plugins with: pipx inject mdformat mdformat-gfm mdformat-frontmatter
+wrap = 120
+extensions = ["gfm", "frontmatter"]
+codeformatters = []
